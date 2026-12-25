@@ -1,10 +1,10 @@
 """
 
-© 2025 by Bode Plotter
+© 2025, 2026 by Bode Plotter
 
 MIT License
 
-Copyright (c) [2025] [Bode Plotter]
+Copyright (c) [2025, 2026] [Bode Plotter]
 Original code written by Simone Albano on 10/15/2023
 Bode plot implementation for the handheld oscilloscope OWON HDS320S
 Highly rewritten and modified between 01/20/2025 to 06/01/2025
@@ -189,8 +189,8 @@ win_vertical_border = 3
 win_horizontal_border = 3
 items_standard_width = 100
 TitleBarHeight = 60
+Windows_height_offset = 0
 
-main_window_height = 1600
 set_window_height = 1600
 
 setY_pos = 100
@@ -200,9 +200,15 @@ setY_pos = 100
 monitor = get_monitors()[0]
 display_height = monitor.height
 
+main_window_height = set_window_height
 if set_window_height > display_height - 40:
     set_window_height = display_height - 40
     setY_pos=0
+
+# On Windows, the window is taller than the available screen space (taskbar +
+# borders), so the bottom gets cut off. Reduce the height so the content fits.
+if platform.system() == 'Windows':
+    Windows_height_offset = 30
 
 main_window_width = 1300
 plot_window_height = main_window_height / 4 - win_horizontal_border
@@ -633,23 +639,24 @@ def FREQ_out_to_float(FREQ):
     """
     if 'OFF' in FREQ:
         return 0.0
-    if 'Hz' in FREQ:
-        FREQ = FREQ.lstrip('F=')
-    else:
-        return 0.0 
-    if 'mHz' in FREQ:
-        FREQ = FREQ.rstrip('mHz')
-        return float(FREQ) * 1E-3
-    elif 'kHz' in FREQ:
-        FREQ = FREQ.rstrip('kHz')
-        return float(FREQ) * 1E3
-    elif 'MHz' in FREQ:
-        FREQ = FREQ.rstrip('MHz')
-        return float(FREQ) * 1E6
-    elif 'Hz' in FREQ:
-        FREQ = FREQ.rstrip('Hz')
-        return float(FREQ)
-    else:
+
+    freq_str = FREQ.strip().removeprefix('F=').strip()
+
+    multipliers = {
+        'mHz': 1e-3,
+        'kHz': 1e3,
+        'MHz': 1e6,
+        'Hz': 1.0,
+    }
+
+    try:
+        for suffix, mult in multipliers.items():
+            if freq_str.endswith(suffix):
+                return float(freq_str.removesuffix(suffix).strip()) * mult
+        
+        # Fallback when no unit suffix is present (multiplier = 1.0)
+        return float(freq_str)
+    except ValueError:
         return 0.0
 
 def get_waveform(channel, v_scale):
@@ -3127,6 +3134,32 @@ def radio_button_callback(sender, app_data):
         dpg.show_item("spacing_placeholder")
 
 
+# --- Matplotlib font cache warm-up --- ---------------------------------------
+def _warm_mpl_cache():
+    """Build the shared fontlist once if missing so the 4 plot subprocesses find it warm.
+
+    Each plot type is a separate subprocess that imports matplotlib on its own, so
+    without this every window rescans C:\\Windows\\Fonts (measured ~20s each, 4x per
+    run). Building the cache here, during the idle DearPyGui window before the user
+    clicks anything, removes that 4-way first-run race. try_read_cache=True means a
+    warm cache is read in milliseconds instead of rescanning on every launch.
+
+    Agg is used deliberately: no GUI object is created off the main thread, and the
+    Qt backend stays confined to the plot subprocesses (which use qtagg).
+    """
+    if sys.platform != "win32":
+        return
+    try:
+        from bodeplots.managers.PlotManagerMagnitudePhase_classIP import _mpl_config_dir
+        os.environ["MPLCONFIGDIR"] = _mpl_config_dir()
+        import matplotlib
+        matplotlib.use("Agg")
+        import matplotlib.font_manager
+        matplotlib.font_manager._load_fontmanager(try_read_cache=True)
+    except Exception as e:
+        print(f"matplotlib cache warm skipped: {e}")
+
+
 # -- gui settings --- ---------------------------------------------
 def main():
     global channel_in, channel_out, CH1_probe_attenuation_ratio, CH2_probe_attenuation_ratio
@@ -3380,9 +3413,9 @@ def main():
                         x_pos=100,
                         y_pos=setY_pos,
                         width=viewport_width + scrollbar_width,
-                        height=set_window_height + scrollbar_width,
+                        height=set_window_height + scrollbar_width + Windows_height_offset,
                         resizable=True,
-                        max_height=main_window_height + scrollbar_width,
+                        max_height=main_window_height + scrollbar_width + Windows_height_offset,
                         min_height=int(main_window_height/4),
                         max_width=viewport_width + scrollbar_width,
                         min_width=viewport_width + scrollbar_width,
@@ -3392,6 +3425,10 @@ def main():
     dpg.setup_dearpygui()
     dpg.show_viewport()
     # dpg.set_primary_window('main', True)
+
+    # Warm the shared matplotlib font cache in the background while the UI is
+    # idle, so the four plot subprocesses start from a warm cache.
+    threading.Thread(target=_warm_mpl_cache, daemon=True).start()
 
     while dpg.is_dearpygui_running():
         # Create and update all the system variables

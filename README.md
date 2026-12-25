@@ -22,8 +22,8 @@ You can also browse the latest releases on GitHub:
 7. [Oscilloscope Setup](#oscilloscope-setup)
 8. [Install on Windows 11](#install-on-windows-11)
 9. [Install USB Driver for Windows 11](#install-usb-driver-for-windows-11)
-10. [Install the .deb Package on Mint Linux (22.1)](#install-the-deb-package-on-mint-linux-221)
-11. [Remove the .deb Package on Mint Linux (22.1)](#remove-the-deb-package-on-mint-linux-221)
+10. [Install the .deb Package on Mint Linux (22.3)](#install-the-deb-package-on-mint-linux-223)
+11. [Remove the .deb Package on Mint Linux (22.3)](#remove-the-deb-package-on-mint-linux-223)
 12. [Build the .deb Package](#build-the-deb-package)
 13. [Windows Build Process](#windows-build-process)
 14. [Issues](#issues)
@@ -48,7 +48,7 @@ You can also browse the latest releases on GitHub:
 
 ### 3. Additional Information
 - [OWON HDS300 Series Digital Oscilloscope](https://www.owonna.com/products_owon_hds300_series_digital_oscilloscope)
-- [SCPI Interface for OWON HDS320S](http://files.owon.com.cn/software/Application/HDS200_Series_SCPI_Protocol.pdf)
+- [SCPI Interface for OWON HDS320S](https://owonna.com/software/Application/HDS200_Series_SCPI_Protocol.pdf)
 
 
 ---
@@ -191,7 +191,7 @@ options:
 
 ## Recommended Display
 1. 4K Display (4096x2160) preferred; minimum 1600x1200 resolution.
-2. VirtualBox with Mint Linux 22.1 works well.
+2. VirtualBox with Mint Linux 22.3 works well.
 
 ---
 
@@ -207,7 +207,7 @@ options:
 ---
 
 ## Install on Windows 11
-1. Download [Bode-Plots-0.0.6.msi](https://github.com/BodePlotter/BodePlotter/releases/download/0.0.6/Bode-Plots-0.0.6.msi) and double-click it in File Explorer.
+1. Download [Bode-Plots-0.0.7.msi](https://github.com/BodePlotter/BodePlotter/releases/download/0.0.7/Bode-Plots-0.0.7.msi) and double-click it in File Explorer.
 2. Follow the installation prompts: **Next** → **Next** → **Finish**.
 3. Open "Bode" from the Windows Start menu.
 4. Adjust vertical height as needed.
@@ -248,29 +248,76 @@ options:
    Zadig should report that the driver was installed successfully.  
    ![Driver installed successfully](./media/zadig-007.png)
 
----
+> **Note:** If you install the `.deb` file from inside your home directory (such as `~/Downloads`), `apt` may display a harmless notice (`N: Download is performed unsandboxed as root... Permission denied`) because the `_apt` system user cannot access private home folders. The package still installs normally. To avoid this message, move or copy the file to `/tmp` before installing:
+> ```bash
+> cp ./bodeplots_0.0.7-1~linuxmint-zena_amd64.deb /tmp/
+> sudo apt install /tmp/bodeplots_0.0.7-1~linuxmint-zena_amd64.deb
+> ```
 
-## Install the .deb Package on Mint Linux (22.1)
-1. Download: [bodeplots_0.0.6-1~linuxmint-xia_amd64.deb](https://github.com/BodePlotter/BodePlotter/releases/download/0.0.6/bodeplots_0.0.6-1.linuxmint-xia_amd64.deb).
-2. Open a terminal and run:
-   ```bash
-   sudo apt install ./bodeplots_0.0.6-1~linuxmint-xia_amd64.deb
+
+## Grant USB User Permissions (udev Rule)
+
+1. Run lsusb in your terminal with the HDS320S plugged in and turned on to find its Vendor ID and Product ID (for Owon/Lilliput devices, this is commonly 5345:1234 or similar).
+2. Create the rule file:
+
+```bash
+   sudo nano /etc/udev/rules.d/40-usb-osci-SCPI.rules
+   ```
+
+3. Paste this exact line (replacing 5345 and 1234 if your lsusb output shows different IDs):
+
+```bash 
+   # lsusb |grep Owon
+   # Bus 003 Device 014: ID 5345:1234 Owon PDS6062T Oscilloscope
+   SUBSYSTEM=="usb", ATTR{idVendor}=="5345", ATTR{idProduct}=="1234", MODE="0666"
+   SUBSYSTEM=="usb", ATTR{idVendor}=="5345", ATTR{idProduct}=="1234", MODE="0666"
+   ```
+
+4. Save (Ctrl+O, Enter, Ctrl+X), reload the rules, and unplug/replug the USB cable:
+
+```bash
+   sudo udevadm control --reload-rules \&\& sudo udevadm trigger
+   ```
+
+## Prevent usb_serial_simple from Claiming the Scope
+
+1. Add the driver to modprobe blacklist:
+
+```bash
+   echo "blacklist usb_serial_simple" | sudo tee /etc/modprobe.d/blacklist-owon-serial.conf
+   ```
+
+2. Unload the driver immediately for your current session:
+
+```bash
+   sudo modprobe -r usb_serial_simple
+   ```
+
+3. Update initramfs so the blacklist persists across reboots:
+
+```bash
+   sudo update-initramfs -u
    ```
 
 ---
 
-## Remove the .deb Package on Mint Linux (22.1)
+## Remove the .deb Package on Mint Linux (22.3)
+
 1. Open a terminal and run:
-   ```bash
+
+```bash
    sudo apt purge bodeplots
    ```
+
 ---
 
 ## Build the .deb Package
-1. Use Live Mint (22.1) via VirtualBox or a local installation.
-2. Download: [bodeplots-source-code.tgz](https://github.com/BodePlotter/BodePlotter/releases/download/0.0.6/bodeplots-source-code.tgz).
+
+1. Use Live Mint (22.3) via VirtualBox or a local installation (Run Update Manager to update all packages as of 23-Dec-2026).
+2. Download: [bodeplots-source-code.tgz](https://github.com/BodePlotter/BodePlotter/releases/download/0.0.7/bodeplots-source-code.tgz).
 3. Follow these steps:
-   ```bash
+
+```bash
    mkdir BodePlotter-ScopeFFT
    mv ~/Downloads/bodeplots-source-code.tgz BodePlotter-ScopeFFT
    cd BodePlotter-ScopeFFT
@@ -282,71 +329,182 @@ options:
    pip install briefcase numpy dearpygui matplotlib pyusb scipy screeninfo PyQt5
    tar zpxvf bodeplots-source-code.tgz
    cd bodeplots
-   rm -rf build/bodeplots
+   rm -rf build 
    briefcase create
    briefcase update -r
-   briefcase build
-   briefcase package
+   briefcase build linux
+   briefcase package linux -p deb --adhoc-sign
+   # LIBGL_ALWAYS_SOFTWARE=1 bodeplots --leave-logs
    ```
-   Package file location: `dist/bodeplots_0.0.6-1~linuxmint-xia_amd64.deb`.
+
+Package file location: `dist/bodeplots_0.0.7-1~linuxmint-zena_amd64.deb`.
+
+> **Prerequisites for TkAgg plotting (all 4 Matplotlib plot types):** The bundled
+> matplotlib subprocesses render via the Tk backend (TkAgg) because the Qt backends
+> segfault on some Mint/Ubuntu Qt stacks. The `.deb` declares `python3-tk`, `libtk8.6`,
+> and `libtcl8.6` in its `Depends`, so installing the `.deb` pulls these in
+> automatically. If you build from source and Tk is missing, install them before
+> `briefcase create`:
+>
+> ```bash
+> sudo apt install -y python3-tk libtk8.6 libtcl8.6
+> ```
+>
+> The source tarball also bundles a `_tk/` directory (tkinter + `_tkinter.so`) as a
+> fallback, so TkAgg works even when the system tkinter is absent.
+
+> **Runtime note (virtualised graphics):** On VirtualBox / VMs without a stable OpenGL
+> stack, launch with software rendering to avoid GLX segfaults when Matplotlib windows
+> open:
+>
+> ```bash
+> LIBGL_ALWAYS_SOFTWARE=1 bodeplots --leave-logs
+> ```
+>
+> `LIBGL_ALWAYS_SOFTWARE=1` forces Mesa's software rasteriser (llvmpipe) instead of the
+> virtual GPU. The four Matplotlib plot windows (MP, FFT, XY, Smith) then render via
+> TkAgg without crashing. On bare-metal with a working GPU you normally do not need this.
 
 ---
 
 ## Windows Build Process
+
 ### Environment Setup for Windows 11
-1.  **Install Latest Microsoft Visual C++ Redistributable**:
-   - [Documentation](https://learn.microsoft.com/en-gb/cpp/windows/latest-supported-vc-redist?view=msvc-170#latest-microsoft-visual-c-redistributable-version).
-   - [Download vc_redist.x64.exe](https://aka.ms/vs/17/release/vc_redist.x64.exe).
-2.  **Install Git**:
-   - [Git Download Page](https://git-scm.com/downloads/win).
-   - [Direct Download](https://github.com/git-for-windows/git/releases/download/v2.48.1.windows.1/Git-2.48.1-64-bit.exe).
-3.  Install Python and dependencies via PowerShell:
-    ```PowerShell
-    mkdir C:\BodePlotter-ScopeFFT
-    cd C:\BodePlotter-ScopeFFT
-    python # or https://www.python.org/downloads/release/python-3132/
-    # https://www.python.org/ftp/python/3.13.2/python-3.13.2-amd64.exe
-    python -m venv bodeplotter
-    .\bodeplotter\Scripts\activate
-    python.exe -m pip install --upgrade pip
-    pip install briefcase numpy dearpygui matplotlib pyusb scipy screeninfo PyQt5
-    ```
-4.  Extract source code and build: [bodeplots-source-code.tgz](https://github.com/BodePlotter/BodePlotter/releases/download/0.0.6/bodeplots-source-code.tgz)
-    ```PowerShell
-    cd C:\BodePlotter-ScopeFFT
-    .\bodeplotter\Scripts\activate
-    cd .\bodeplots
-    briefcase create windows app
-    briefcase update -r
-    briefcase update
-    briefcase build -v
-    briefcase run -u
-    briefcase package windows
-    ```
-5.  Packaged MSI: `dist\Bode-Plots-0.0.6.msi`.
+
+1. **Install Latest Microsoft Visual C++ Redistributable**:
+   * [Documentation](https://learn.microsoft.com/en-gb/cpp/windows/latest-supported-vc-redist)
+   * [Download vc_redist.x64.exe](https://aka.ms/vc14/vc_redist.x64.exe)
+
+2. **Install Git**:
+   * [Git Download Page](https://git-scm.com/downloads/win)
+   * [Direct Download](https://github.com/git-for-windows/git/releases/download/v2.56.1.windows.2/Git-2.56.1.2-64-bit.exe)
+
+3. **Install Python and dependencies via PowerShell**:
+   *(Note: Python 3.12 is recommended if pre-built `PyQt5` and `dearpygui` Windows wheels fail to resolve on 3.13.)*
+
+   ```powershell
+   mkdir C:\BodePlotter-ScopeFFT
+   cd C:\BodePlotter-ScopeFFT
+
+   # Download/install Python 3.13.2 if not already installed:
+   # https://www.python.org/ftp/python/3.13.2/python-3.13.2-amd64.exe
+   # Or via winget (Python 3.12): winget install --id Python.Python.3.12 --source winget
+
+   py -3.13 -m venv bodeplotter
+   .\bodeplotter\Scripts\Activate.ps1
+   python -m pip install --upgrade pip
+   pip install briefcase "numpy<2.3" dearpygui "matplotlib==3.10.3" pyusb scipy screeninfo PyQt5 scikit-rf psutil
+   ```
+
+4. **Extract source code and build**:
+   * Download and extract [bodeplots-source-code.tgz](https://github.com/BodePlotter/BodePlotter/releases/download/0.0.7/bodeplots-source-code.tgz) into `C:\BodePlotter-ScopeFFT\bodeplots`.
+
+   ```powershell
+   # cd C:\BodePlotter-ScopeFFT
+   # .\bodeplotter\Scripts\Activate.ps1
+   cd .\bodeplots
+   
+   # Vendor Tcl/Tk into _tk/
+   .\setup_tk.ps1
+
+   # Stop any running copy (a live process locks the installed files and
+   # makes the upgrade fail with "Error writing to file")
+   Get-Process | Where-Object { $_.Path -like "*Bode-Plots*" } | Stop-Process -Force -ErrorAction SilentlyContinue
+
+   # Clean any previous build artifacts
+   Remove-Item -Recurse -Force .\build -ErrorAction SilentlyContinue
+
+   # Create, update dependencies, and build the Windows app
+   briefcase create windows app
+   briefcase update -r
+   briefcase build -v
+
+   # Normalize file attributes so WiX does not pack download locks into product.cab
+   Get-ChildItem .\build\bodeplots\windows\app -Recurse -File | ForEach-Object {
+       $_.Attributes = 'Normal'
+       Unblock-File $_.FullName -ErrorAction SilentlyContinue
+   }
+
+   # Briefcase (>= 0.4.8) already converts LICENSE into LICENSE.rtf during
+   # `briefcase create`/`briefcase update` (see platforms/windows install_license),
+   # so no manual copy is required. Only copy a pre-built LICENSE.rtf into the
+   # WiX build folder as a fallback if the licence dialog still fails:
+   if (-not (Test-Path .\build\bodeplots\windows\app\LICENSE.rtf)) {
+      $text = (Get-Content .\LICENSE -Raw) -replace '\\', '\\' -replace '\{', '\{' -replace '\}', '\}' -replace "`r?`n", "\par`r`n"
+      "{\rtf1\ansi\deff0{\fonttbl{\f0 Consolas;}}\fs20 $text}" | Set-Content .\LICENSE.rtf -Encoding ASCII
+      Copy-Item .\LICENSE.rtf .\build\bodeplots\windows\app\LICENSE.rtf -Force
+   }
+
+
+   # Package the .msi installer
+   briefcase package windows --adhoc-sign
+
+   # Install for all users (system_installer = true in pyproject.toml puts the app
+   # in C:\Program Files\Bode Plotter\Bode-Plots) and launch
+   msiexec /i "dist\Bode-Plots-0.0.7.msi"
+   & "C:\Program Files\Bode Plotter\Bode-Plots\bodeplots.exe"
+   ```
+
+   Packaged MSI location: `dist\Bode-Plots-0.0.7.msi`.
+
+   > **Windows packaging notes (Briefcase >= 0.4.8):**
+   > - **`bundle = "0.1"` must be kept as-is.** Briefcase derives the MSI ProductCode
+   >   GUID from `bundle` + app name; `0.1.bodeplots` yields `36D9B940-53D8-5D9B-9240-59272DC72585`,
+   >   which is the GUID embedded in the 0.0.6 installer. Changing `bundle` (e.g. to
+   >   `com.bodeplotter`) produces a different GUID and Windows will treat the new MSI as a
+   >   *separate* product instead of an upgrade of Bode-Plots.
+   > - **`system_installer = true`** under `[tool.briefcase.app.bodeplots.windows]` selects the
+   >   per-machine install scope (`Install for all users of this machine`), matching the 0.0.6
+   >   MSI (`ProgramFiles64Folder`). Without it, Briefcase 0.4.8 defaults to a per-user install
+   >   under `%LOCALAPPDATA%\Programs`, which is the folder that triggers "Error writing to
+   >   file" when a previous copy is still running.
+   > - **`license-files = ["LICENSE"]` is correct.** Keep plain text; Briefcase converts it to
+   >   RTF automatically for the WiX licence dialog. Listing `LICENSE.rtf` instead would also
+   >   push binary RTF into the `.deb` copyright file on Linux.
+   > - **`allow_subprocesses = true` is required.** The four Matplotlib windows are launched as
+   >   separate processes (`sys.orig_argv[0]`); Briefcase issue #3078 means `sys.executable`
+   >   now points at the bundled `src/python.exe`, which rejects `--plot-type`.
+   > - The source tarball ships `LICENSE.rtf` alongside `LICENSE` purely as an offline
+   >   fallback for the WiX licence dialog; it is not referenced by `pyproject.toml`.
+
+5. **Optional — Launch with Headless Matplotlib Backend**:
+   If the application crashes on startup due to a GUI backend conflict, run it with `MPLBACKEND` set to `Agg`:
+
+   ```powershell
+   \$env:MPLBACKEND = "Agg"
+   & "C:\Program Files\Bode Plotter\Bode-Plots\bodeplots.exe"
+   ```
 
 ---
 
 ## Issues
 
-1. **Smith Chart Normalization:**  
-   - The Smith chart is currently not normalized. When the magnitude for an active filter exceeds 0 dB, the plot area scales dynamically to accommodate the data, causing the rendered chart to extend outside the standard Smith chart boundaries.
+1. **Smith Chart Normalization:**
+   * The Smith chart is currently not normalized. When the magnitude for an active filter exceeds 0 dB, the plot area scales dynamically to accommodate the data, causing the rendered chart to extend outside the standard Smith chart boundaries.
 
-2. **Matplotlib Performance on Windows 11:**  
-   - On Windows 11, Matplotlib may struggle to keep pace at higher playback speeds where the slider value is less than 0.6:
-     - If Matplotlib is selected, starting measurements or playback may exceed 90 seconds before additional windows load.
-     - Matplotlib windows are not automatically closed when DearPyGui exits, which can leave log files and temporary files in the user’s TEMP directory.
-       - bodeplots will clear BodePlotter_* directories in %TEMP% that are over an hour old.
-     - Using Matplotlib within threads makes DearPyGui unstable; therefore, a new process per Matplotlib window is used instead.
-       - **Current Implementation:**  
-         - Using the `console_app` flag in `pyproject.toml` to open a blank console. The advantage of the console is that you can press CTRL+C to close all Bode-Plots windows.
-         - It is recommended to stop active measurements or playback before proceeding, allowing port connections to close gracefully without generating crash dumps.
-         - If you would like to hide the console, consider creating a `bode-plots.vbs` script. If you encounter issues with invalid characters, open the file in Notepad++, select **Encoding → Convert to ANSI**, and then save the file. For example:
-           ```cmd
-           Set WshShell = CreateObject("WScript.Shell")
-           WshShell.Run "cmd /c bodeplots.exe", 0, True
-           Set WshShell = Nothing
-           ```
+2. **Matplotlib Performance on Windows 11:**
+   * On Windows 11, Matplotlib may struggle to keep pace at higher playback speeds where the slider value is less than 0.6:
+      * If Matplotlib is selected, starting measurements or playback takes approximately 25 seconds for the first window (socket connection to scope dominates), with subsequent windows loading in parallel. Cached runs (after scope startup) take ~17 seconds per window.
+     * Matplotlib windows are not automatically closed when DearPyGui exits, which can leave log files and temporary files in the user’s TEMP directory.
+        * `bodeplots` will clear `BodePlotter_*` directories in `%TEMP%` that are older than 10 minutes (600 seconds) at startup.
+     * Using Matplotlib within threads makes DearPyGui unstable; therefore, a new process per Matplotlib window is used instead.
+        * **Window positioning on Windows 11:** Windows 11 DWM ignores initial `geometry()` calls on unrealized Tk windows, causing them to stack in the top-left corner. This is fixed by:
+          * Deferred repositioning via `win.after(150, _reposition)` in all 4 managers (waits for Windows 11 to map the window, then re-applies position).
+          * Position persistence via `window_positions.json` under `%LOCALAPPDATA%\Bode-Plots\mplconfig\` so user drags become the new default across runs.
+          * DPI-aware fallback for coordinates beyond the virtual desktop.
+        * **Backend selection:** Windows uses TkAgg (forced via `MPLBACKEND=TkAgg` in subprocess environment) because the bundled `_tk/` directory provides a stable Tk runtime. The Qt path (`qtagg`) works on Linux but is not used on Windows to avoid OpenGL/Qt stack conflicts.
+
+3. **Current Implementation:**
+   * Using the `console_app` flag in `pyproject.toml` to open a blank console. The advantage of the console is that you can press `CTRL+C` to close all Bode-Plots windows.
+   * It is recommended to stop active measurements or playback before proceeding, allowing port connections to close gracefully without generating crash dumps.
+   * If you would like to hide the console, consider creating a `bode-plots.vbs` script. If you encounter issues with invalid characters, open the file in Notepad++, select **Encoding → Convert to ANSI**, and then save the file. For example:
+
+      ```vbscript
+      Set WshShell = CreateObject("WScript.Shell")
+      WshShell.Run "cmd /c bodeplots.exe", 0, True
+      Set WshShell = Nothing
+      ```
 
 ---
+
 

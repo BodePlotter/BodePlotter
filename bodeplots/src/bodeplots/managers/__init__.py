@@ -1,10 +1,10 @@
 """
 
-© 2025 by Bode Plotter
+© 2025, 2026 by Bode Plotter
 
 MIT License
 
-Copyright (c) [2025] [Bode Plotter]
+Copyright (c) [2025, 2026] [Bode Plotter]
 Bode plot implementation for the handheld oscilloscope OWON HDS320S
 Highly rewritten and modified between 01/20/2025 to 05/04/2025
 Modifications were done by Bode Plotter with assistance from AI sourced from Google and Bing.
@@ -31,7 +31,7 @@ SOFTWARE.
 from .PlotManagerFFToscilloscope_classIP import PlotManagerFFToscilloscope
 from .PlotManagerMagnitudePhase_classIP import PlotManagerMagnitudePhase
 from .XYoscilloscope_classIP import XYoscilloscope
-from.PlotManagerSmithChart_classIP import PlotManagerSmithChart
+from .PlotManagerSmithChart_classIP import PlotManagerSmithChart
 
 # Optionally, define __all__ to specify what gets imported with "from managers import *"
 __all__ = [

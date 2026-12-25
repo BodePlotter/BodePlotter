@@ -1,10 +1,10 @@
 """
 
-© 2025 by Bode Plotter
+© 2025, 2026 by Bode Plotter
 
 MIT License
 
-Copyright (c) [2025] [Bode Plotter]
+Copyright (c) [2025, 2026] [Bode Plotter]
 Bode plot implementation for the handheld oscilloscope OWON HDS320S
 Highly rewritten and modified between 01/20/2025 to 05/09/2025
 Modifications were done by Bode Plotter with assistance from AI sourced from Google and Bing.
@@ -45,9 +45,163 @@ import platform
 import subprocess
 import sys
 import atexit
-import skrf as rf # pip install scikit-rf
+
+
+def _mpl_config_dir():
+    """Return a single persistent MPLCONFIGDIR shared by all four plot windows.
+
+    Every plot type is its own subprocess, so a per-window temp cache dir made
+    each one rescan C:\\Windows\\Fonts on every run (~20s each, 4x per run).
+    Sharing one persistent directory under %LOCALAPPDATA% builds the
+    fontlist-v*.json once and reuses it in the MP/FFT/XY processes and later runs.
+    """
+    base = os.environ.get("LOCALAPPDATA") or os.path.join(
+        os.path.expanduser("~"), "AppData", "Local"
+    )
+    cfg = os.path.join(base, "Bode-Plots", "mplconfig")
+    os.makedirs(cfg, exist_ok=True)
+    return cfg
+
+
+def _window_state_path():
+    """Return the path of the shared window-position store."""
+    base = os.environ.get("LOCALAPPDATA") or os.path.join(
+        os.path.expanduser("~"), "AppData", "Local"
+    )
+    cfg = os.path.join(base, "Bode-Plots", "mplconfig")
+    os.makedirs(cfg, exist_ok=True)
+    return os.path.join(cfg, "window_positions.json")
+
+
+def _load_saved_geometry(kind):
+    """Return (x, y, w, h) saved for `kind`, or None if unavailable."""
+    try:
+        import json as _json
+        path = _window_state_path()
+        if not os.path.isfile(path):
+            return None
+        with open(path, "r") as fh:
+            data = _json.load(fh)
+        rec = data.get(kind)
+        if rec and all(k in rec for k in ("x", "y", "w", "h")):
+            return int(rec["x"]), int(rec["y"]), int(rec["w"]), int(rec["h"])
+    except Exception:
+        pass
+    return None
+
+
+def _save_geometry(kind, x, y, w, h):
+    """Persist the final geometry for `kind` (merged into the shared file)."""
+    try:
+        import json as _json
+        path = _window_state_path()
+        data = {}
+        if os.path.isfile(path):
+            try:
+                with open(path, "r") as fh:
+                    data = _json.load(fh)
+            except Exception:
+                data = {}
+        if not isinstance(data, dict):
+            data = {}
+        data[kind] = {"x": int(x), "y": int(y), "w": int(w), "h": int(h)}
+        with open(path, "w") as fh:
+            _json.dump(data, fh)
+    except Exception:
+        pass
+
+# NOTE: scikit-rf (skrf) is imported lazily inside initialize_smith_chart() so
+# that an incompatible/unavailable skrf on the target Python (e.g. 3.14 on
+# Mint 27) cannot abort the subprocess import chain before it connects to the
+# app. The Smith chart background is then skipped gracefully if skrf is missing.
 
 # --- class PlotManagerSmithChart: --- -------------------------------------------
+def _separate_windows(x, y, w, h, sw, sh):
+    """Shift (x, y) so this window does not overlap an already-placed window.
+
+    Reads the shared window_positions.json (which other processes update as
+    they place their windows) and, when the candidate rectangle overlaps a
+    previously placed window, cascades this window down-right until clear or
+    the screen edge is reached. Returns the adjusted (x, y).
+    """
+    try:
+        import json as _json
+        path = _window_state_path()
+        if not os.path.isfile(path):
+            return x, y
+        with open(path, "r") as fh:
+            data = _json.load(fh)
+        if not isinstance(data, dict):
+            return x, y
+        placed = []
+        for kind, rec in data.items():
+            if isinstance(rec, dict) and all(k in rec for k in ("x", "y", "w", "h")):
+                placed.append((int(rec["x"]), int(rec["y"]), int(rec["w"]), int(rec["h"])))
+        step = 40
+        guard = 0
+        while guard < 50:
+            guard += 1
+            overlap = False
+            for px, py, pw, ph in placed:
+                if x < px + pw and x + w > px and y < py + ph and y + h > py:
+                    overlap = True
+                    break
+            if not overlap:
+                break
+            x += step
+            y += step
+            if x + w > sw:
+                x = max(0, sw - w)
+            if y + h > sh:
+                y = max(0, sh - h)
+        return x, y
+    except Exception:
+        return x, y
+
+
+
+# NOTE: scikit-rf (skrf) is imported lazily inside initialize_smith_chart() so
+# that an incompatible/unavailable skrf on the target Python (e.g. 3.14 on
+# Mint 27) cannot abort the subprocess import chain before it connects to the
+# app. The Smith chart background is then skipped gracefully if skrf is missing.
+
+# --- class PlotManagerSmithChart: --- -------------------------------------------
+def _pick_backend():
+    """Pick a matplotlib backend that is importable in this runtime.
+
+    Priority: TkAgg (stable Tk backend), QtAgg, Qt5Agg, Agg (headless
+    fallback). The Qt backends are avoided because they segfault (SIGSEGV,
+    exit -11) on this Qt/OpenGL stack. The ``MPLBACKEND`` env var overrides
+    this selection.
+    """
+    # Make a bundled tkinter (shipped in bodeplots/_tk) importable so TkAgg
+    # works inside the Briefcase bundle, whose embedded Python runtime has no
+    # tkinter of its own. The _tk dir sits next to this file in the bundle.
+    try:
+        _tk_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "_tk")
+        if os.path.isdir(_tk_dir) and _tk_dir not in sys.path:
+            sys.path.insert(0, _tk_dir)
+    except Exception:
+        pass
+    forced = os.environ.get("MPLBACKEND")
+    if forced:
+        return forced
+    # On Windows, use qtagg (same as 0.0.6 which worked).
+    # On Linux, prefer TkAgg (bundled _tk), fall through to Qt/Agg.
+    if sys.platform == "win32":
+        return "qtagg"
+    for candidate in ("TkAgg", "QtAgg", "Qt5Agg", "Agg"):
+        try:
+            import importlib
+            importlib.import_module(
+                f"matplotlib.backends.backend_{candidate.lower()}"
+            )
+            return candidate
+        except Exception:
+            continue
+    return "Agg"
+
+
 class PlotManagerSmithChart:
     """
     This class sets up a Matplotlib figure displaying a Smith chart, connects as a 
@@ -100,8 +254,14 @@ class PlotManagerSmithChart:
         """
         if self.ax is not None:
             self.ax.clear()
-            # Draw the Smith chart background using scikit-rf's smith plotting function
-            rf.plotting.smith(ax=self.ax, draw_labels=draw_labels, chart_type=chart_type)
+            # Draw the Smith chart background using scikit-rf's smith plotting
+            # function. Imported lazily and guarded so a missing/incompatible
+            # skrf never crashes the plot process before it has connected.
+            try:
+                import skrf as rf  # pip install scikit-rf
+                rf.plotting.smith(ax=self.ax, draw_labels=draw_labels, chart_type=chart_type)
+            except Exception as e:
+                self.logger.warning(f"scikit-rf Smith chart background unavailable ({e}); drawing chart without skrf.")
             self.ax.set_title('Smith Chart from Bode Plot Data with Frequency Annotations')
             # Adjust the overall subplot layout: set the top margin at 80% of the figure's height.
             fig = self.ax.get_figure()
@@ -151,48 +311,137 @@ class PlotManagerSmithChart:
         # Platform-specific cache directory settings
         current_os = platform.system()
         if current_os == "Windows":
-            if cache_dir is None:
-                timestamp = int(time.time() * 1000)
-                cache_dir = f"C:\\Temp\\matplotlib_cache_SC_{timestamp}"
-                os.makedirs(cache_dir, exist_ok=True)
-            os.environ["MPLCONFIGDIR"] = cache_dir
+            # Shared persistent cache dir: the fontlist is built once and reused
+            # by the MP/FFT/XY subprocesses and by subsequent runs.
+            os.environ["MPLCONFIGDIR"] = cache_dir or _mpl_config_dir()
             time.sleep(0.5)
-
+        elif current_os == "Linux":
+            # Prevent PyQt5/Qt5Agg OpenGL context conflicts on Mesa 25 / AMD GPUs
+            os.environ.setdefault("QT_OPENGL", "software")
+            
         # Configure Matplotlib and create the interactive figure.
         import matplotlib
-        matplotlib.use("qtagg")
+        # Select a backend that is importable in this runtime. The embedded
+        # Briefcase runtime lacks tkinter, so QtAgg (bundled PyQt5) is preferred;
+        # TkAgg is the fallback for source/venv runs. The qtagg backend is
+        # avoided entirely because it segfaults (SIGSEGV, exit -11) on this
+        # Qt/OpenGL stack. Override with the MPLBACKEND env var if needed.
+        matplotlib.use(_pick_backend())
         import matplotlib.pyplot as plt
         plt.ion()
         figure, self.ax = plt.subplots(figsize=(6, 6))
         # Initialize the Smith chart only once.
         self.initialize_smith_chart()
-        figure.canvas.manager.set_window_title("Smith Chart from Bode Plot Data with Frequency Annotations")
+        try:
+            figure.canvas.manager.set_window_title("Smith Chart from Bode Plot Data with Frequency Annotations")
+        except Exception:
+            pass  # Some backends lack set_window_title; not fatal
         figure.tight_layout()
 
         # --- Positioning with PyQt (same as before) ---
         manager = plt.get_current_fig_manager()
-        if hasattr(manager, 'window'):
-            try:
-                window = manager.window
-                desired_x, desired_y = 2060, 1400
+        desired_x, desired_y = 2060, 1400
+        try:
+            window = getattr(manager, 'window', None)
+            # Distinguish Qt from Tk: Qt windows have frameGeometry(); Tk
+            # toplevels (FigureManagerTk.window is a Tk instance) do not.
+            # hasattr(manager,'window') alone is wrong because TkAgg managers
+            # also expose a .window attribute (the Tk toplevel), which would
+            # send Tk down the Qt path and raise AttributeError.
+            if window is not None and hasattr(window, 'frameGeometry'):
+                # Qt backends (qtagg/QtAgg/Qt5Agg): use Matplotlib's qt_compat
+                # so we work with whichever Qt binding is installed (PyQt5/6,
+                # PySide2/6) instead of hardcoding PyQt5.
+                from matplotlib.backends.qt_compat import QtWidgets
+                app = QtWidgets.QApplication.instance()
+                if app is None:
+                    app = QtWidgets.QApplication(sys.argv)
+                # Windows 11 DWM ignores move() on an unrealized window and
+                # snaps it back to the default cascade position. Realize the
+                # window first so frameGeometry() reports true borders.
+                window.show()
+                QtWidgets.QApplication.processEvents()
+                screen = window.screen() or app.primaryScreen()
+                screen_geom = screen.availableVirtualGeometry()
                 geom = window.frameGeometry()
                 window_width = geom.width()
                 window_height = geom.height()
-
-                from PyQt5.QtWidgets import QApplication
-                app = QApplication.instance()
-                if app is None:
-                    app = QApplication(sys.argv)
-                screen = app.primaryScreen()
-                screen_geom = screen.availableGeometry()
-                screen_width = screen_geom.width()
-                screen_height = screen_geom.height()
-
-                x = max(0, min(desired_x, screen_width - window_width))
-                y = max(0, min(desired_y, screen_height - window_height))
+                # Clamp within the virtual desktop (spans all monitors), but
+                # if the desired point lies beyond it (e.g. DPI scaling makes
+                # logical coords smaller), fall back to a screen-relative
+                # position so the window is never pinned to the corner.
+                if desired_x < screen_geom.left() or desired_x > screen_geom.right() - window_width:
+                    x = max(screen_geom.left(), screen_geom.right() - window_width - 50)
+                else:
+                    x = max(screen_geom.left(), desired_x)
+                if desired_y < screen_geom.top() or desired_y > screen_geom.bottom() - window_height:
+                    y = max(screen_geom.top(), screen_geom.bottom() - window_height - 50)
+                else:
+                    y = max(screen_geom.top(), desired_y)
                 window.move(x, y)
-            except Exception as e:
-                self.logger.error(f"Error setting window geometry: {e}")
+                QtWidgets.QApplication.processEvents()
+                self.logger.info(f"Positioned Qt window at ({x}, {y}) size {window_width}x{window_height}")
+            else:
+                # Tk backends (TkAgg): position the Tk toplevel via the canvas's
+                # Tk widget. Tk doesn't auto-resize to figsize, so we must
+                # explicitly set both size and position.
+                manager = plt.get_current_fig_manager()
+                win = manager.window
+                win.update_idletasks()
+                sw = win.winfo_screenwidth()
+                sh = win.winfo_screenheight()
+                # Calculate window size from figure size and DPI (assume 100 DPI)
+                # figsize=(6,6) -> 600x600 pixels
+                win_w = int(figure.get_size_inches()[0] * 100)
+                win_h = int(figure.get_size_inches()[1] * 100)
+                x = max(0, min(desired_x, sw - win_w))
+                y = max(0, min(desired_y, sh - win_h))
+                # Restore the last user-set geometry if one was saved (a manual
+                # drag becomes the new default on subsequent runs).
+                saved = _load_saved_geometry("smith_chart")
+                if saved is not None:
+                    sx, sy, sw_w, sh_h = saved
+                    if sw_w > 0 and sh_h > 0:
+                        win_w, win_h = sw_w, sh_h
+                    x = max(0, min(sx, sw - win_w))
+                    y = max(0, min(sy, sh - win_h))
+                    self.logger.info(f"Restored saved geometry for Smith Chart at ({x}, {y}) size {win_w}x{win_h}")
+                win.geometry(f"{win_w}x{win_h}+{x}+{y}")
+                win.update()  # Flush window positioning events to Windows
+                self.logger.info(f"Positioned Tk window at ({x}, {y}) size {win_w}x{win_h}")
+                # Windows 11 maps the toplevel in the event loop and re-cascades
+                # it, overriding the one-shot geometry above. Re-apply the
+                # position after the loop is running (Tk equivalent of Qt's
+                # QTimer.singleShot) so the final move sticks.
+                def _reposition():
+                    try:
+                        win.geometry(f"{win_w}x{win_h}+{x}+{y}")
+                        win.update()
+                        # Bring this window to the top of the stacking order so
+                        # it is not covered by later-launched plot windows.
+                        try:
+                            win.lift()
+                        except Exception:
+                            pass
+                        self.logger.info(f"Re-positioned Tk window at ({x}, {y})")
+                    except Exception as re:
+                        self.logger.error(f"Deferred Tk reposition failed: {re}")
+                try:
+                    win.after(300, _reposition)
+                except Exception:
+                    pass
+                # Persist any manual move/resize so it becomes the new default.
+                def _persist_geometry(_evt=None):
+                    try:
+                        _save_geometry("smith_chart", win.winfo_x(), win.winfo_y(), win.winfo_width(), win.winfo_height())
+                    except Exception:
+                        pass
+                try:
+                    win.bind("<Configure>", _persist_geometry)
+                except Exception:
+                    pass
+        except Exception as e:
+            self.logger.error(f"Error setting window geometry: {e}")
 
         def on_close(event):
             self.logger.info("Plot window closed by user.")
@@ -287,10 +536,8 @@ class PlotManagerSmithChart:
                                     self.logger.info("Socket closed.")
                                 else:
                                     self.logger.warning("Socket already closed. Skipping close operation.")
-                                    break
                             except Exception as e:
                                 self.logger.error(f"Error during socket close: {e}")
-                                break
                             finally:
                                 client_socket = None
                                 self.logger.info("Client socket set to None to mark it as unavailable.")
@@ -462,88 +709,183 @@ class PlotManagerSmithChart:
         
     def read_output(self, process):
         """Reads and prints output line by line (process.stdout is in text mode)."""
-        for line in iter(process.stdout.readline, ""):
-            print(line.strip())
-    
+        for line in iter(process.stdout.readline, ""):  # Use "" instead of b""
+            print(line.strip())  # Simply strip without decode
+
+    def read_stderr(self, process):
+        """Drains subprocess stderr so crash tracebacks (segfaults, Qt/OpenGL
+        errors, import failures) are surfaced in the log instead of being
+        silently discarded."""
+        try:
+            for line in iter(process.stderr.readline, ""):
+                self.logger.error(f"[SC subprocess stderr] {line.strip()}")
+        except Exception as e:
+            self.logger.error(f"[SC subprocess stderr] reader error: {e}")
+
+    def watch_process(self, process, name):
+        """Log the subprocess exit code when the plot process terminates so a
+        crash (e.g. segfault -> -11) is distinguishable from a clean exit."""
+        try:
+            rc = process.wait()
+            # 0 and -15 (SIGTERM) are clean shutdowns (the stop_event path);
+            # anything else (e.g. -11 segfault) is a real crash worth ERROR-level.
+            if rc in (0, -15):
+                self.logger.info(f"[{name} subprocess] exited cleanly (code {rc}).")
+            else:
+                self.logger.error(f"[{name} subprocess] exited with code {rc} (crash/abnormal).")
+        except Exception as e:
+            self.logger.error(f"[{name} subprocess] watcher error: {e}")
+
     def start_plot_process(self):
         """
-        Launch the Smith Chart plot process.
-        For Linux, we use multiprocessing to call create_plot().
-        For Windows, we assume a bundled executable is launched via subprocess.
-        
-        Note: The extra parameters (start_decade, stop_decade, points_per_decade)
-        are used only when launching via subprocess; the local create_plot() only 
-        requires the stop_event (and optionally a cache_dir).
+        Launch the Smith Chart plot process using subprocess.Popen on both Linux and Windows.
+        This avoids inheriting DearPyGui's OpenGL context via fork() on Linux.
         """
         self.logger.info("Launching Smith Chart plot process...")
         os.environ["PLOT_TYPE"] = "SC"  # Set environment variable for Smith Chart plotting
         current_os = platform.system()
-        
-        if current_os == "Linux":
-            self.logger.info("Using multiprocessing for Smith Chart plotting on Linux.")
-            # Pass only the stop event since create_plot() accepts (stop_event, cache_dir=None)
-            self.plot_process = multiprocessing.Process(
-                target=self.create_plot,
-                args=(self.stop_event,)
-            )
-            self.plot_process.start()
-            
-            if self.plot_process.is_alive():
-                self.logger.info("Smith Chart plot process started successfully!")
-            else:
-                self.logger.warning("Failed to start Smith Chart plot process!")
-    
-        elif current_os == "Windows":
-            self.logger.info("Using subprocess for Smith Chart plotting on Windows.")
-            
+
+        if current_os in ("Linux", "Windows"):
+            self.logger.info(f"Using subprocess for Smith Chart plotting on {current_os}.")
+
             # Override environment variables
             env = os.environ.copy()
             env["PLOT_TYPE"] = "SC"
-            
-            # Use sys.executable; in a bundled application this should be the packaged exe.
-            exe_path = sys.executable
-            exe_dir = os.path.dirname(exe_path)
-            self.logger.info(f"Launching bundled exe: {exe_path} with working directory: {exe_dir}")
-            
-            # Define a null handle to suppress child process output.
-            null_handle = open(os.devnull, 'w')
-            atexit.register(null_handle.close)
-            
-            # Define startupinfo if needed.
-            SW_SHOWNORMAL = 1
-            SW_SHOWMINIMIZED = 2
-            SW_SHOWMAXIMIZED = 3
-            startupinfo = subprocess.STARTUPINFO()
-            startupinfo.dwFlags |= subprocess.STARTF_USESHOWWINDOW | subprocess.STARTF_USESTDHANDLES
-            startupinfo.wShowWindow = SW_SHOWNORMAL
-            startupinfo.hStdInput = os.dup(0)
-            startupinfo.hStdOutput = null_handle.fileno()
-            startupinfo.hStdError = null_handle.fileno()
-            
-            # Build command-line arguments. (The extra parameters are used if needed by the exe.)
-            args = [exe_path, "--plot-type", "SC", "--base-port", str(self.base_port)]
-                
-            processSC = subprocess.Popen(
-                args,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                env=env,
-                cwd=exe_dir,  # Set working directory
-                text=True,    # Output in text mode
-                # startupinfo=startupinfo,  # Uncomment if needed
-                creationflags=subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.DETACHED_PROCESS,
-                start_new_session=True
-            )
-                
+            if current_os == "Linux":
+                # Prevent PyQt5/Qt5Agg OpenGL context conflicts on Mesa 25 / AMD GPUs
+                env.setdefault("QT_OPENGL", "software")
+
+            # Launch the plot subprocess using the app's own entry point.
+            # On Linux (Briefcase), sys.executable is the system Python (/usr/bin/python3.12),
+            # NOT the app binary (/usr/bin/bodeplots). We must use "python3 -m bodeplots"
+            # with PYTHONPATH pointing to the Briefcase app directories so the module
+            # can be found and its __main__.py is executed with the correct arguments.
+            if current_os == "Linux":
+                # Build PYTHONPATH so the app module is importable, while ensuring the
+                # SYSTEM matplotlib/numpy/PyQt5 take precedence over the bundled
+                # app_packages copies. The bundled matplotlib (3.11.x) qtagg backend
+                # segfaults intermittently on this system, so we force the system
+                # matplotlib (3.6.x) by placing system dist-packages first in the path.
+                # app_packages is kept LAST so skrf (and any system-missing deps) resolve.
+                app_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), '..')
+                sys_dist = os.path.join(sys.prefix, 'lib')
+                sys_dist_packages = os.path.join(sys_dist, f'python{sys.version_info.major}.{sys.version_info.minor}', 'dist-packages')
+                multiarch = os.path.join(sys_dist, 'python3', 'dist-packages')
+                ordered = []
+                for cand in (multiarch, sys_dist_packages):
+                    if os.path.isdir(cand) and cand not in ordered:
+                        ordered.append(cand)
+                # Normalize app_dir (it ends in a literal "/..") before taking its
+                # parent, so app_packages resolves to /usr/lib/bodeplots/app_packages.
+                app_packages_dir = os.path.join(os.path.dirname(os.path.abspath(app_dir)), 'app_packages')
+                # App module dir first (so `bodeplots` is importable), then the
+                # bundled app_packages, then system dist-packages last. The bundled
+                # app_packages MUST precede system dist-packages so the bundled
+                # matplotlib/PIL (which include the TkAgg backend and PIL.ImageTk)
+                # take precedence. The system PIL on some distros is built without
+                # Tk support and lacks ImageTk, which makes backend_tkagg fail to
+                # import ("cannot import name 'ImageTk' from 'PIL'").
+                path_parts = [os.path.abspath(app_dir)]
+                if os.path.isdir(app_packages_dir):
+                    path_parts.append(app_packages_dir)
+                path_parts.extend(ordered)
+                env["PYTHONPATH"] = os.pathsep.join(path_parts)
+                # Force the stable Tk backend in the subprocess. The Qt backends
+                # (QtAgg/Qt5Agg/qtagg) segfault (SIGSEGV, exit -11/-6) on this
+                # Qt/OpenGL stack, so MPLBACKEND=TkAgg bypasses them entirely.
+                # _pick_backend() honours this override.
+                env.setdefault("MPLBACKEND", "TkAgg")
+                # Force PyQt5 binding and software OpenGL for stable Qt rendering.
+                env.setdefault("QT_API", "pyqt5")
+                # Set Qt platform plugin path so the subprocess can find libqxcb.so etc.
+                # Prefer the system Qt5 platform plugins (ABI-compatible with the
+                # system PyQt5/Qt libs the subprocess loads). The bundled
+                # app_packages plugins were built against a newer Qt and crash
+                # with "undefined symbol: _ZdlPvm, version Qt_5" on this system.
+                qt_plugins_candidates = [
+                    "/usr/lib/x86_64-linux-gnu/qt5/plugins/platforms",
+                    "/usr/lib/qt5/plugins/platforms",
+                    os.path.join(multiarch, 'PyQt5', 'Qt5', 'plugins', 'platforms'),
+                    os.path.join(sys_dist_packages, 'PyQt5', 'Qt5', 'plugins', 'platforms'),
+                ]
+                for cand in path_parts:
+                    qt_plugins_candidates.append(os.path.join(cand, 'PyQt5', 'Qt5', 'plugins', 'platforms'))
+                for qt_plugins in qt_plugins_candidates:
+                    if os.path.isdir(qt_plugins):
+                        env["QT_QPA_PLATFORM_PLUGIN_PATH"] = qt_plugins
+                        break
+                cmd = [sys.executable, "-m", "bodeplots"]
+            else:
+                # Windows: launch the app's own bundled exe so __main__.py receives
+                # the plot arguments. With Briefcase >= 0.4.8 and allow_subprocesses
+                # = true, sys.executable is src/python.exe (a bare interpreter that
+                # rejects --plot-type with "unknown option"), so use sys.orig_argv[0]
+                # (the app exe). Fall back to sys.executable for older stubs where it
+                # still pointed at the app binary.
+                orig_argv = getattr(sys, "orig_argv", []) or []
+                app_exe = orig_argv[0] if orig_argv else sys.executable
+                if not app_exe:
+                    raise RuntimeError(
+                        "No app executable available (sys.orig_argv[0] and sys.executable are both empty); "
+                        "ensure allow_subprocesses = true in pyproject.toml and Briefcase >= 0.4.8"
+                    )
+                exe_dir = os.path.dirname(app_exe)
+                cmd = [app_exe]
+
+            cmd.extend([
+                "--plot-type", "SC",
+                "--base-port", str(self.base_port),
+            ])
+            self.logger.info(f"Launching plot subprocess: {' '.join(cmd)}")
+
+            popen_kwargs = {
+                "stdout": subprocess.PIPE,
+                "stderr": subprocess.PIPE,
+                "env": env,
+                "text": True,  # Ensure output is readable (string, not bytes)
+                "start_new_session": True,  # Linux-friendly process detachment
+            }
+            if current_os == "Linux":
+                # Set cwd to the app directory so relative paths resolve correctly
+                popen_kwargs["cwd"] = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+            if current_os == "Windows":
+                # Windows-only process creation flags
+                popen_kwargs["creationflags"] = (
+                    subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.DETACHED_PROCESS
+                )
+                popen_kwargs["cwd"] = exe_dir
+                env.setdefault("QT_API", "pyqt5")
+                # Set Qt platform plugin path so the subprocess can find qwindows.dll.
+                qt_plugins_win = os.path.join(exe_dir, "app_packages", "PyQt5", "Qt5", "plugins", "platforms")
+                if os.path.isdir(qt_plugins_win):
+                    env["QT_QPA_PLATFORM_PLUGIN_PATH"] = qt_plugins_win
+                # TkAgg fallback: if bundled _tk ships Tcl/Tk DLLs, point the
+                # subprocess at them. Only override MPLBACKEND when they exist.
+                _tk_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "_tk")
+                if os.path.isdir(_tk_dir) and os.path.isfile(os.path.join(_tk_dir, "tcl86t.dll")):
+                    env["TCL_LIBRARY"] = os.path.join(_tk_dir, "tcl8.6")
+                    env["TK_LIBRARY"] = os.path.join(_tk_dir, "tk8.6")
+                    _pp = env.get("PYTHONPATH", "")
+                    env["PYTHONPATH"] = (_tk_dir + os.pathsep + _pp) if _pp else _tk_dir
+                    env.setdefault("MPLBACKEND", "TkAgg")
+
+            processSC = subprocess.Popen(cmd, **popen_kwargs)
+            self.plot_process = processSC
+
             # Start a thread to capture and print output for debugging.
-            thread = threading.Thread(target=self.read_output, args=(processSC,))
+            thread = threading.Thread(target=self.read_output, args=(processSC,), daemon=True)
             thread.start()
-                
+            stderr_thread = threading.Thread(target=self.read_stderr, args=(processSC,), daemon=True)
+            stderr_thread.start()
+            watch_thread = threading.Thread(target=self.watch_process, args=(processSC, "SC"), daemon=True)
+            watch_thread.start()
+
             def cleanupSC():
                 if processSC.poll() is None:  # If process is still running
                     processSC.terminate()  # Gracefully stop
                     processSC.wait()       # Ensure proper cleanup
-    
+
             atexit.register(cleanupSC)
         else:
             self.logger.error(f"Unsupported OS: {current_os}")
@@ -552,19 +894,23 @@ class PlotManagerSmithChart:
     
     def is_running(self):
         """Check if the plot process is running."""
-        return self.plot_process is not None and self.plot_process.is_alive()
+        return self.plot_process is not None and self.plot_process.poll() is None
     
     
     def stop_plot_process(self):
         """Stop the Smith Chart plotting process."""
-        if self.plot_process and self.plot_process.is_alive():
+        if self.plot_process and self.plot_process.poll() is None:
             self.logger.info("Stopping Smith Chart plot process...")
-            self.stop_event.set()
-            self.plot_process.join()
-            if not self.plot_process.is_alive():
+            try:
+                self.plot_process.terminate()
+                self.plot_process.wait(timeout=5)
                 self.logger.info("Smith Chart plot process stopped successfully.")
-            else:
-                self.logger.warning("Failed to terminate Smith Chart plot process.")
+            except subprocess.TimeoutExpired:
+                self.logger.warning("Warning: Smith Chart plot process did not terminate within the timeout period; killing it.")
+                self.plot_process.kill()
+                self.plot_process.wait()
+        else:
+            self.logger.info("Smith Chart plot process is not running or already stopped.")
     
     
     def send_close_signal(self):
@@ -575,18 +921,17 @@ class PlotManagerSmithChart:
         if self.plot_process is None:
             self.logger.info("Plot process is not running (None).")
             return
-    
+
         if self.is_running():
-            self.stop_event.set()
             try:
-                self.plot_process.join(timeout=0.5)
+                self.plot_process.terminate()
+                self.plot_process.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                self.logger.warning("Plot process did not terminate in time; killing it.")
+                self.plot_process.kill()
+                self.plot_process.wait()
             except Exception as e:
-                self.logger.error("Error joining plot process: %s", e)
-                try:
-                    self.plot_process.terminate()
-                    self.plot_process.join(timeout=5)
-                except Exception as e:
-                    self.logger.error("Error terminating plot process: %s", e)
+                self.logger.error("Error terminating plot process: %s", e)
             self.logger.info("Plot process stopped.")
         else:
             self.logger.info("Plot process is not running.")

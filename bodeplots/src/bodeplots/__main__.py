@@ -1,10 +1,10 @@
 """
 
-© 2025 by Bode Plotter
+© 2025, 2026 by Bode Plotter
 
 MIT License
 
-Copyright (c) [2025] [Bode Plotter]
+Copyright (c) [2025, 2026] [Bode Plotter]
 Bode plot implementation for the handheld oscilloscope OWON HDS320S
 Highly rewritten and modified between 01/20/2025 to 06/01/2025
 Modifications were done by Bode Plotter with assistance from AI sourced from Google and Bing.
@@ -68,7 +68,7 @@ def is_log_file_in_use(file_path):
     return False
 
 # --- Cleanup orphan log directories created by previous instances ---
-def cleanup_old_log_dirs(dir_prefix="BodePlotter", max_age_seconds=3600):
+def cleanup_old_log_dirs(dir_prefix="BodePlotter", max_age_seconds=600):
     """
     Iterates over directories in the temp folder that start with the designated prefix and
     contain '_logs_' in their names. For directories older than max_age_seconds (default 1 hour),
@@ -187,7 +187,11 @@ def main_entry():
         if not args.leave_logs:
             atexit.register(lambda: robust_cleanup(working_dir))
 
-        cache_dir_arg = working_dir
+        # The temp working_dir holds this instance's logs only; reusing it as
+        # MPLCONFIGDIR gave every subprocess a private font cache to rebuild.
+        # Use the single persistent dir shared by all four plot processes.
+        from bodeplots.managers.PlotManagerMagnitudePhase_classIP import _mpl_config_dir
+        cache_dir_arg = _mpl_config_dir()
 
         # Create a timestamp with microsecond precision.
         timestamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S_%f")

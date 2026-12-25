@@ -24,3 +24,18 @@
 ## 0.0.6 (1 June 2025)
 
 * Add command line option --leave-logs and update CSV table columns.
+
+## 0.0.7 (22 Dec 2026)
+
+* Fix: Frequency parsing fails when oscilloscope omits 'Hz' unit (returns 0.0): updated def FREQ_out_to_float(FREQ) in bodeplots/app.py
+* Fix: On Windows (Briefcase >= 0.4.8) the plot subprocess was launched with sys.executable, which Briefcase 0.4.8+ sets to the bundled src/python.exe (a bare interpreter that rejects --plot-type etc., so every plot window died instantly). All four managers now launch the app's own bundled exe via sys.orig_argv[0] (Briefcase issue #3078), falling back to sys.executable for older stubs.
+* Fix: Windows 11 MSI install "Error writing to file: ...LICENSE.txt": close any running Bode-Plots and uninstall the old version before installing the new MSI (see README).
+* Update: pyproject.toml to PEP 639 license format (license = "MIT", license-files = ["LICENSE"]) and PEP 621 authors, clearing Briefcase deprecation warnings.
+* Fix: Start Menu shortcut missing — added create_desktop_shortcut = true to pyproject.toml.
+* Fix: Window positioning not working on Windows 11 — TkAgg windows re-cascade after initial placement; added deferred reposition via win.after(150, _reposition) in all 4 managers, plus position persistence via window_positions.json under %LOCALAPPDATA% so user drags become the new default across runs.
+* Fix: Qt path updated to use matplotlib.backends.qt_compat.QtWidgets (works with PyQt5/6, PySide2/6) instead of hardcoded PyQt5 import; window.show() + processEvents() before move() so Windows 11 DWM accepts the position; DPI-aware fallback for coordinates beyond the virtual desktop.
+* Fix: Log directory cleanup — reduced cleanup_old_log_dirs() max_age from 3600s to 600s so orphan log dirs are removed sooner at startup.
+* Fix: main_window_height assigned after set_window_height computed from display height (was using stale value).
+* Fix: Windows scrollbar appearing on main window — reduced main_window_height by 10 pixels on Windows (platform.system() == 'Windows') to account for window border/taskbar overhead with no_title_bar=True.
+* Update: setup_tk.ps1 — copies Python LICENSE.txt into _tk/, regenerates LICENSE.rtf from root LICENSE + third-party notice, appends third-party notice to root LICENSE so Windows installer displays it (Linux build never runs the script, stays pure MIT), MIT header added to both .ps1 files with Cline/ollama attribution.
+* Update: Dual-year copyright 2025, 2026 applied to LICENSE, LICENSE.rtf, all 7 .py headers, both .ps1 headers; root LICENSE updated with OWON/Cline/ollama attribution note.

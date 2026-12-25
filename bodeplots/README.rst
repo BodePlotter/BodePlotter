@@ -6,6 +6,32 @@ Bode-Plots
 
 OWON HDS320S Bode-Plots
 
+Issues
+------
+
+Windows 11 MSI installer fails with ``Error writing to file: ...LICENSE.txt``::
+
+    1. Close any running Bode-Plots window (a running copy locks the installed
+       files, and Windows blocks overwriting them).
+    2. Uninstall the old version: Settings > Apps > Installed apps > Bode-Plots
+       > Uninstall (or re-run the old MSI with the uninstall option).
+    3. Install the new MSI.
+
+``briefcase create windows`` prints deprecation warnings about ``author`` /
+``license.file``. Use PEP 621/639 format in ``pyproject.toml``::
+
+    authors = [
+        { name = "Bode Plotter", email = "Bode.Plotter@gmail.com" },
+    ]
+    license = "MIT"
+    license-files = ["LICENSE"]
+
+Plot subprocesses fail to launch on Windows with ``unknown option --plot-type``.
+This is a Briefcase >= 0.4.8 behavior change (issue #3078): ``sys.executable``
+now points at the bundled ``src/python.exe`` instead of the app exe. The managers
+launch the app exe via ``sys.orig_argv[0]`` (requires ``allow_subprocesses = true``
+in ``pyproject.toml``, which 0.0.7 sets). Rebuild with the current source.
+
 .. _`Briefcase`: https://briefcase.readthedocs.io/
 .. _`The BeeWare Project`: https://beeware.org/
 

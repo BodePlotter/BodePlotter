@@ -1,4 +1,9 @@
-Copyright (c) 2025, Bode Plotter
+Copyright (c) 2025, 2026 Bode Plotter
+
+Bode plot implementation for the handheld oscilloscope OWON HDS320S.
+Updated in 2026 with assistance from AI sourced using VS Code with Cline; the
+backend was ollama fabricaai/swift-qwen4-gsq:iq3_xxs-bf16 (made to look like
+gpt-4o:latest for Cline) with additional inputs from Google AI.
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
