@@ -248,6 +248,14 @@ options:
    Zadig should report that the driver was installed successfully.  
    ![Driver installed successfully](./media/zadig-007.png)
 
+---
+
+## Install the .deb Package on Mint Linux (22.3)
+1. Download: [bodeplots_0.0.7-1~linuxmint-zena_amd64.deb](https://github.com/BodePlotter/BodePlotter/releases/download/0.0.7/bodeplots_0.0.7-1~linuxmint-zena_amd64.deb).
+2. Open a terminal and run:
+   ```bash
+   sudo apt install ./bodeplots_0.0.7-1~linuxmint-zena_amd64.deb
+   ```
 > **Note:** If you install the `.deb` file from inside your home directory (such as `~/Downloads`), `apt` may display a harmless notice (`N: Download is performed unsandboxed as root... Permission denied`) because the `_apt` system user cannot access private home folders. The package still installs normally. To avoid this message, move or copy the file to `/tmp` before installing:
 > ```bash
 > cp ./bodeplots_0.0.7-1~linuxmint-zena_amd64.deb /tmp/
