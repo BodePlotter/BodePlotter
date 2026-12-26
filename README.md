@@ -335,7 +335,7 @@ options:
    mv ~/Downloads/bodeplots-source-code.tgz BodePlotter-ScopeFFT
    cd BodePlotter-ScopeFFT
    apt update
-   sudo apt install -y python3-virtualenv git python3-tk libtk8.6 libtcl8.6
+   sudo apt install -y python3-virtualenv git python3-tk libtk8.6 libtcl8.6 python3-dev
    virtualenv bodeplotter -p python
    source bodeplotter/bin/activate
    pip install --upgrade pip
