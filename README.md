@@ -441,7 +441,7 @@ Package file location: `dist/bodeplots_0.0.7-1.linuxmint-zena_amd64.deb`.
    # Install for all users (system_installer = true in pyproject.toml puts the app
    # in C:\Program Files\Bode Plotter\Bode-Plots) and launch
    msiexec /i "dist\Bode-Plots-0.0.7.msi"
-
+   ```
 ---
 
 ## Issues
