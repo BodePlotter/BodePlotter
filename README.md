@@ -257,13 +257,16 @@ options:
 1. Download: [bodeplots_0.0.7-1.linuxmint-zena_amd64.deb](https://github.com/BodePlotter/BodePlotter/releases/download/0.0.7/bodeplots_0.0.7-1.linuxmint-zena_amd64.deb).
 2. Open a terminal and run:
    ```bash
-   sudo apt install ./bodeplots_0.0.7-1~linuxmint-zena_amd64.deb
+   sudo apt install ./bodeplots_0.0.7-1.linuxmint-zena_amd64.deb
    ```
 > **Note:** If you install the `.deb` file from inside your home directory (such as `~/Downloads`), `apt` may display a harmless notice (`N: Download is performed unsandboxed as root... Permission denied`) because the `_apt` system user cannot access private home folders. The package still installs normally. To avoid this message, move or copy the file to `/tmp` before installing:
 > ```bash
-> cp ./bodeplots_0.0.7-1~linuxmint-zena_amd64.deb /tmp/
-> sudo apt install /tmp/bodeplots_0.0.7-1~linuxmint-zena_amd64.deb
+> cp ./bodeplots_0.0.7-1.linuxmint-zena_amd64.deb /tmp/
+> sudo apt install /tmp/bodeplots_0.0.7-1.linuxmint-zena_amd64.deb
 > ```
+
+
+> **Dependencies:** The `.deb` package will automatically install additional packages: `blt`, `libtk8.6`, `python3-tk`, and `tk8.6-blt2.5`. These are required for the Matplotlib TkAgg backend. The installation will prompt you to confirm the additional packages.
 
 
 ## Grant USB User Permissions (udev Rule)
@@ -281,13 +284,12 @@ options:
    # lsusb |grep Owon
    # Bus 003 Device 014: ID 5345:1234 Owon PDS6062T Oscilloscope
    SUBSYSTEM=="usb", ATTR{idVendor}=="5345", ATTR{idProduct}=="1234", MODE="0666"
-   SUBSYSTEM=="usb", ATTR{idVendor}=="5345", ATTR{idProduct}=="1234", MODE="0666"
    ```
 
 4. Save (Ctrl+O, Enter, Ctrl+X), reload the rules, and unplug/replug the USB cable:
 
 ```bash
-   sudo udevadm control --reload-rules \&\& sudo udevadm trigger
+   sudo udevadm control --reload-rules && sudo udevadm trigger
    ```
 
 ## Prevent usb_serial_simple from Claiming the Scope
@@ -333,7 +335,7 @@ options:
    mv ~/Downloads/bodeplots-source-code.tgz BodePlotter-ScopeFFT
    cd BodePlotter-ScopeFFT
    apt update
-   sudo apt install python3-virtualenv git
+   sudo apt install -y python3-virtualenv git python3-tk libtk8.6 libtcl8.6
    virtualenv bodeplotter -p python
    source bodeplotter/bin/activate
    pip install --upgrade pip
@@ -345,24 +347,11 @@ options:
    briefcase update -r
    briefcase build linux
    briefcase package linux -p deb --adhoc-sign
+   sudo apt install ./dist/bodeplots_0.0.7-1.linuxmint-zena_amd64.deb
    # LIBGL_ALWAYS_SOFTWARE=1 bodeplots --leave-logs
    ```
 
-Package file location: `dist/bodeplots_0.0.7-1~linuxmint-zena_amd64.deb`.
-
-> **Prerequisites for TkAgg plotting (all 4 Matplotlib plot types):** The bundled
-> matplotlib subprocesses render via the Tk backend (TkAgg) because the Qt backends
-> segfault on some Mint/Ubuntu Qt stacks. The `.deb` declares `python3-tk`, `libtk8.6`,
-> and `libtcl8.6` in its `Depends`, so installing the `.deb` pulls these in
-> automatically. If you build from source and Tk is missing, install them before
-> `briefcase create`:
->
-> ```bash
-> sudo apt install -y python3-tk libtk8.6 libtcl8.6
-> ```
->
-> The source tarball also bundles a `_tk/` directory (tkinter + `_tkinter.so`) as a
-> fallback, so TkAgg works even when the system tkinter is absent.
+Package file location: `dist/bodeplots_0.0.7-1.linuxmint-zena_amd64.deb`.
 
 > **Runtime note (virtualised graphics):** On VirtualBox / VMs without a stable OpenGL
 > stack, launch with software rendering to avoid GLX segfaults when Matplotlib windows
@@ -453,30 +442,6 @@ Package file location: `dist/bodeplots_0.0.7-1~linuxmint-zena_amd64.deb`.
    # Install for all users (system_installer = true in pyproject.toml puts the app
    # in C:\Program Files\Bode Plotter\Bode-Plots) and launch
    msiexec /i "dist\Bode-Plots-0.0.7.msi"
-   & "C:\Program Files\Bode Plotter\Bode-Plots\bodeplots.exe"
-   ```
-
-   Packaged MSI location: `dist\Bode-Plots-0.0.7.msi`.
-
-   > **Windows packaging notes (Briefcase >= 0.4.8):**
-   > - **`bundle = "0.1"` must be kept as-is.** Briefcase derives the MSI ProductCode
-   >   GUID from `bundle` + app name; `0.1.bodeplots` yields `36D9B940-53D8-5D9B-9240-59272DC72585`,
-   >   which is the GUID embedded in the 0.0.6 installer. Changing `bundle` (e.g. to
-   >   `com.bodeplotter`) produces a different GUID and Windows will treat the new MSI as a
-   >   *separate* product instead of an upgrade of Bode-Plots.
-   > - **`system_installer = true`** under `[tool.briefcase.app.bodeplots.windows]` selects the
-   >   per-machine install scope (`Install for all users of this machine`), matching the 0.0.6
-   >   MSI (`ProgramFiles64Folder`). Without it, Briefcase 0.4.8 defaults to a per-user install
-   >   under `%LOCALAPPDATA%\Programs`, which is the folder that triggers "Error writing to
-   >   file" when a previous copy is still running.
-   > - **`license-files = ["LICENSE"]` is correct.** Keep plain text; Briefcase converts it to
-   >   RTF automatically for the WiX licence dialog. Listing `LICENSE.rtf` instead would also
-   >   push binary RTF into the `.deb` copyright file on Linux.
-   > - **`allow_subprocesses = true` is required.** The four Matplotlib windows are launched as
-   >   separate processes (`sys.orig_argv[0]`); Briefcase issue #3078 means `sys.executable`
-   >   now points at the bundled `src/python.exe`, which rejects `--plot-type`.
-   > - The source tarball ships `LICENSE.rtf` alongside `LICENSE` purely as an offline
-   >   fallback for the WiX licence dialog; it is not referenced by `pyproject.toml`.
 
 5. **Optional — Launch with Headless Matplotlib Backend**:
    If the application crashes on startup due to a GUI backend conflict, run it with `MPLBACKEND` set to `Agg`:
