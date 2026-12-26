@@ -443,14 +443,6 @@ Package file location: `dist/bodeplots_0.0.7-1.linuxmint-zena_amd64.deb`.
    # in C:\Program Files\Bode Plotter\Bode-Plots) and launch
    msiexec /i "dist\Bode-Plots-0.0.7.msi"
 
-5. **Optional — Launch with Headless Matplotlib Backend**:
-   If the application crashes on startup due to a GUI backend conflict, run it with `MPLBACKEND` set to `Agg`:
-
-   ```powershell
-   \$env:MPLBACKEND = "Agg"
-   & "C:\Program Files\Bode Plotter\Bode-Plots\bodeplots.exe"
-   ```
-
 ---
 
 ## Issues
@@ -482,5 +474,6 @@ Package file location: `dist/bodeplots_0.0.7-1.linuxmint-zena_amd64.deb`.
       ```
 
 ---
+
 
 
