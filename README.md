@@ -254,7 +254,7 @@ options:
 ---
 
 ## Install the .deb Package on Mint Linux (22.3)
-1. Download: [bodeplots_0.0.7-1~linuxmint-zena_amd64.deb](https://github.com/BodePlotter/BodePlotter/releases/download/0.0.7/bodeplots_0.0.7-1~linuxmint-zena_amd64.deb).
+1. Download: [bodeplots_0.0.7-1.linuxmint-zena_amd64.deb](https://github.com/BodePlotter/BodePlotter/releases/download/0.0.7/bodeplots_0.0.7-1.linuxmint-zena_amd64.deb).
 2. Open a terminal and run:
    ```bash
    sudo apt install ./bodeplots_0.0.7-1~linuxmint-zena_amd64.deb
