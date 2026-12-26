@@ -380,7 +380,6 @@ Package file location: `dist/bodeplots_0.0.7-1.linuxmint-zena_amd64.deb`.
    * [Direct Download](https://github.com/git-for-windows/git/releases/download/v2.56.1.windows.2/Git-2.56.1.2-64-bit.exe)
 
 3. **Install Python and dependencies via PowerShell**:
-   *(Note: Python 3.12 is recommended if pre-built `PyQt5` and `dearpygui` Windows wheels fail to resolve on 3.13.)*
 
    ```powershell
    mkdir C:\BodePlotter-ScopeFFT
