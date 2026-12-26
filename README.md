@@ -459,7 +459,7 @@ Package file location: `dist/bodeplots_0.0.7-1.linuxmint-zena_amd64.deb`.
           * Deferred repositioning via `win.after(150, _reposition)` in all 4 managers (waits for Windows 11 to map the window, then re-applies position).
           * Position persistence via `window_positions.json` under `%LOCALAPPDATA%\Bode-Plots\mplconfig\` so user drags become the new default across runs.
           * DPI-aware fallback for coordinates beyond the virtual desktop.
-        * **Backend selection:** Windows uses TkAgg (forced via `MPLBACKEND=TkAgg` in subprocess environment) because the bundled `_tk/` directory provides a stable Tk runtime. The Qt path (`qtagg`) works on Linux but is not used on Windows to avoid OpenGL/Qt stack conflicts.
+        * **Backend selection:** Both Windows and Linux use TkAgg (forced via `MPLBACKEND=TkAgg` in subprocess environment) because the bundled `_tk/` directory provides a stable Tk runtime. This avoids OpenGL/Qt stack conflicts that can cause segfaults on some Qt stacks.
 
 3. **Current Implementation:**
    * Using the `console_app` flag in `pyproject.toml` to open a blank console. The advantage of the console is that you can press `CTRL+C` to close all Bode-Plots windows.
